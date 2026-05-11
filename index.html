@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>지뢰찾기 게임</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: Arial, sans-serif;
+      text-align: center;
+      background: linear-gradient(135deg, #e8f0ff, #f7f7f7);
+      margin: 0;
+      padding: 20px;
+      color: #222;
+    }
+
+    h1 {
+      margin-top: 20px;
+      margin-bottom: 10px;
+      font-size: 36px;
+    }
+
+    #game-info {
+      display: inline-block;
+      margin: 12px 0;
+      padding: 10px 18px;
+      font-size: 18px;
+      font-weight: bold;
+      background-color: white;
+      border-radius: 12px;
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12);
+    }
+
+    #status-message {
+      margin: 14px;
+      font-size: 22px;
+      font-weight: bold;
+      color: #333;
+      min-height: 30px;
+    }
+
+    .control-box {
+      margin: 10px 0 15px;
+    }
+
+    button,
+    select {
+      font-size: 16px;
+      padding: 8px 14px;
+      margin: 4px;
+      cursor: pointer;
+      border-radius: 8px;
+      border: 1px solid #aaa;
+      background-color: white;
+    }
+
+    button:hover,
+    select:hover {
+      background-color: #f0f4ff;
+    }
+
+    button:active {
+      transform: scale(0.97);
+    }
+
+    #flag-mode-button.flag-mode-on {
+      background-color: #ffdd66;
+      border: 2px solid #cc9900;
+      font-weight: bold;
+    }
+
+    #board-wrapper {
+      width: 100%;
+      overflow-x: auto;
+      margin-top: 20px;
+      padding-bottom: 10px;
+    }
+
+    #board {
+      display: grid;
+      justify-content: center;
+      gap: 3px;
+      margin: 0 auto;
+    }
+
+    .cell {
+      width: 40px;
+      height: 40px;
+      background: linear-gradient(145deg, #c9c9c9, #a8a8a8);
+      border: 1px solid #777;
+      border-radius: 5px;
+      font-size: 20px;
+      font-weight: bold;
+      cursor: pointer;
+      user-select: none;
+      box-shadow: inset 1px 1px 2px rgba(255, 255, 255, 0.7),
+                  inset -1px -1px 2px rgba(0, 0, 0, 0.25);
+    }
+
+    .cell:hover {
+      background: #dcdcdc;
+    }
+
+    .opened {
+      background: #eeeeee;
+      box-shadow: none;
+      cursor: default;
+    }
+
+    .exploded {
+      background-color: #ff6b6b;
+    }
+
+    .mine {
+      background-color: #ffd1d1;
+    }
+
+    .wrong-flag {
+      background-color: #ffe599;
+    }
+
+    .number-1 { color: blue; }
+    .number-2 { color: green; }
+    .number-3 { color: red; }
+    .number-4 { color: navy; }
+    .number-5 { color: brown; }
+    .number-6 { color: teal; }
+    .number-7 { color: black; }
+    .number-8 { color: gray; }
+
+    @media (max-width: 600px) {
+      h1 {
+        font-size: 28px;
+      }
+
+      #game-info {
+        font-size: 15px;
+      }
+
+      .cell {
+        width: 34px;
+        height: 34px;
+        font-size: 17px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <h1>지뢰찾기 게임</h1>
+
+  <div id="game-info">
+    지뢰 수: <span id="mine-count">10</span>
+    |
+    시간: <span id="timer">0</span>초
+    |
+    최고 기록: <span id="best-time">없음</span>
+  </div>
+
+  <div class="control-box">
+    <select id="difficulty" onchange="startGame()">
+      <option value="easy">초급 9×9</option>
+      <option value="normal">중급 16×16</option>
+      <option value="hard">고급 16×30</option>
+    </select>
+
+    <button onclick="startGame()">새 게임</button>
+
+    <button id="flag-mode-button" onclick="toggleFlagMode()">
+      깃발 모드 OFF
+    </button>
+
+    <button onclick="resetBestTime()">
+      기록 초기화
+    </button>
+  </div>
+
+  <div id="status-message">게임 대기 중</div>
+
+  <div id="board-wrapper">
+    <div id="board"></div>
+  </div>
+
+  <script>
+    let rows = 9;
+    let cols = 9;
+    let mineCount = 10;
+
+    const board = document.getElementById("board");
+    const mineCountText = document.getElementById("mine-count");
+    const timerText = document.getElementById("timer");
+    const bestTimeText = document.getElementById("best-time");
+    const difficultySelect = document.getElementById("difficulty");
+    const statusMessage = document.getElementById("status-message");
+    const flagModeButton = document.getElementById("flag-mode-button");
+
+    let cells = [];
+    let mines = [];
+    let numbers = [];
+    let flags = [];
+
+    let openedCount = 0;
+    let gameOver = false;
+    let time = 0;
+    let timerId = null;
+    let firstClick = true;
+    let flagMode = false;
+
+    function setDifficulty() {
+      const difficulty = difficultySelect.value;
+
+      if (difficulty === "easy") {
+        rows = 9;
+        cols = 9;
+        mineCount = 10;
+      }
+
+      if (difficulty === "normal") {
+        rows = 16;
+        cols = 16;
+        mineCount = 40;
+      }
+
+      if (difficulty === "hard") {
+        rows = 16;
+        cols = 30;
+        mineCount = 99;
+      }
+    }
+
+    function getBestTimeKey() {
+      return "minesweeper-best-time-" + difficultySelect.value;
+    }
+
+    function loadBestTime() {
+      const bestTime = localStorage.getItem(getBestTimeKey());
+
+      if (bestTime === null) {
+        bestTimeText.textContent = "없음";
+      } else {
+        bestTimeText.textContent = bestTime + "초";
+      }
+    }
+
+    function saveBestTime() {
+      const bestTime = localStorage.getItem(getBestTimeKey());
+
+      if (bestTime === null || time < Number(bestTime)) {
+        localStorage.setItem(getBestTimeKey(), time);
+        bestTimeText.textContent = time + "초";
+        statusMessage.textContent = "신기록 달성! " + time + "초";
+      } else {
+        statusMessage.textContent = "승리했습니다! 기록: " + time + "초";
+      }
+    }
+
+    function resetBestTime() {
+      const answer = confirm("현재 난이도의 최고 기록을 초기화할까요?");
+
+      if (answer === false) {
+        return;
+      }
+
+      localStorage.removeItem(getBestTimeKey());
+      bestTimeText.textContent = "없음";
+      statusMessage.textContent = "현재 난이도의 최고 기록이 초기화되었습니다.";
+    }
+
+    function startGame() {
+      setDifficulty();
+
+      board.innerHTML = "";
+      board.style.gridTemplateColumns = `repeat(${cols}, 40px)`;
+
+      cells = [];
+      mines = [];
+      numbers = [];
+      flags = [];
+
+      openedCount = 0;
+      gameOver = false;
+      time = 0;
+      firstClick = true;
+      flagMode = false;
+
+      mineCountText.textContent = mineCount;
+      timerText.textContent = time;
+      statusMessage.textContent = "게임 대기 중";
+
+      flagModeButton.textContent = "깃발 모드 OFF";
+      flagModeButton.classList.remove("flag-mode-on");
+
+      clearInterval(timerId);
+      timerId = null;
+
+      loadBestTime();
+      createCells();
+    }
+
+    function createCells() {
+      for (let i = 0; i < rows * cols; i++) {
+        const cell = document.createElement("button");
+
+        cell.className = "cell";
+        cell.dataset.index = i;
+
+        cell.onclick = function () {
+          openCell(i);
+        };
+
+        cell.oncontextmenu = function (event) {
+          event.preventDefault();
+          toggleFlag(i);
+        };
+
+        board.appendChild(cell);
+        cells.push(cell);
+      }
+    }
+
+    function placeMines(firstClickIndex) {
+      while (mines.length < mineCount) {
+        const randomIndex = Math.floor(Math.random() * rows * cols);
+
+        if (randomIndex === firstClickIndex) {
+          continue;
+        }
+
+        if (!mines.includes(randomIndex)) {
+          mines.push(randomIndex);
+        }
+      }
+    }
+
+    function calculateNumbers() {
+      for (let i = 0; i < rows * cols; i++) {
+        if (mines.includes(i)) {
+          numbers[i] = "mine";
+        } else {
+          numbers[i] = countNearbyMines(i);
+        }
+      }
+    }
+
+    function countNearbyMines(index) {
+      const row = Math.floor(index / cols);
+      const col = index % cols;
+
+      let count = 0;
+
+      for (let r = row - 1; r <= row + 1; r++) {
+        for (let c = col - 1; c <= col + 1; c++) {
+          if (r === row && c === col) continue;
+          if (r < 0 || r >= rows || c < 0 || c >= cols) continue;
+
+          const nearbyIndex = r * cols + c;
+
+          if (mines.includes(nearbyIndex)) {
+            count++;
+          }
+        }
+      }
+
+      return count;
+    }
+
+    function startTimer() {
+      if (timerId !== null) {
+        return;
+      }
+
+      timerId = setInterval(function () {
+        time++;
+        timerText.textContent = time;
+      }, 1000);
+    }
+
+    function stopTimer() {
+      clearInterval(timerId);
+      timerId = null;
+    }
+
+    function toggleFlagMode() {
+      if (gameOver) {
+        return;
+      }
+
+      flagMode = !flagMode;
+
+      if (flagMode) {
+        flagModeButton.textContent = "깃발 모드 ON";
+        flagModeButton.classList.add("flag-mode-on");
+      } else {
+        flagModeButton.textContent = "깃발 모드 OFF";
+        flagModeButton.classList.remove("flag-mode-on");
+      }
+    }
+
+    function toggleFlag(index) {
+      if (gameOver) {
+        return;
+      }
+
+      const cell = cells[index];
+
+      if (cell.classList.contains("opened")) {
+        return;
+      }
+
+      if (flags.includes(index)) {
+        flags = flags.filter(flagIndex => flagIndex !== index);
+        cell.textContent = "";
+      } else {
+        flags.push(index);
+        cell.textContent = "🚩";
+      }
+
+      mineCountText.textContent = mineCount - flags.length;
+    }
+
+    function openCell(index) {
+      if (gameOver) {
+        return;
+      }
+
+      const cell = cells[index];
+
+      if (cell.classList.contains("opened")) {
+        return;
+      }
+
+      if (flagMode) {
+        toggleFlag(index);
+        return;
+      }
+
+      if (flags.includes(index)) {
+        return;
+      }
+
+      startTimer();
+
+      if (firstClick) {
+        firstClick = false;
+        statusMessage.textContent = "게임 진행 중";
+        placeMines(index);
+        calculateNumbers();
+      }
+
+      cell.classList.add("opened");
+
+      if (numbers[index] === "mine") {
+        cell.textContent = "💥";
+        cell.classList.add("exploded");
+
+        gameOver = true;
+        stopTimer();
+
+        statusMessage.textContent = "게임 오버!";
+        revealAllMines(index);
+
+        return;
+      }
+
+      openedCount++;
+
+      if (numbers[index] > 0) {
+        showNumber(cell, numbers[index]);
+      } else {
+        cell.textContent = "";
+        openNearbyEmptyCells(index);
+      }
+
+      checkWin();
+    }
+
+    function openNearbyEmptyCells(index) {
+      const row = Math.floor(index / cols);
+      const col = index % cols;
+
+      for (let r = row - 1; r <= row + 1; r++) {
+        for (let c = col - 1; c <= col + 1; c++) {
+          if (r < 0 || r >= rows || c < 0 || c >= cols) continue;
+
+          const nearbyIndex = r * cols + c;
+          const nearbyCell = cells[nearbyIndex];
+
+          if (nearbyCell.classList.contains("opened")) continue;
+          if (numbers[nearbyIndex] === "mine") continue;
+          if (flags.includes(nearbyIndex)) continue;
+
+          nearbyCell.classList.add("opened");
+          openedCount++;
+
+          if (numbers[nearbyIndex] > 0) {
+            showNumber(nearbyCell, numbers[nearbyIndex]);
+          } else {
+            nearbyCell.textContent = "";
+            openNearbyEmptyCells(nearbyIndex);
+          }
+        }
+      }
+    }
+
+    function showNumber(cell, number) {
+      if (number > 0) {
+        cell.textContent = number;
+        cell.classList.add("number-" + number);
+      } else {
+        cell.textContent = "";
+      }
+    }
+
+    function revealAllMines(clickedIndex) {
+      for (let i = 0; i < cells.length; i++) {
+        const cell = cells[i];
+
+        if (mines.includes(i)) {
+          if (i === clickedIndex) {
+            cell.textContent = "💥";
+            cell.classList.add("exploded");
+          } else if (flags.includes(i)) {
+            cell.textContent = "🚩";
+          } else {
+            cell.textContent = "💣";
+            cell.classList.add("mine");
+          }
+        } else {
+          if (flags.includes(i)) {
+            cell.textContent = "❌";
+            cell.classList.add("wrong-flag");
+          }
+        }
+      }
+    }
+
+    function checkWin() {
+      const safeCellCount = rows * cols - mineCount;
+
+      if (openedCount === safeCellCount) {
+        gameOver = true;
+        stopTimer();
+        saveBestTime();
+      }
+    }
+
+    startGame();
+  </script>
+</body>
+</html>
